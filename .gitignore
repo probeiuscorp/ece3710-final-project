@@ -30,5 +30,3 @@ en.DM00083560_RM.pdf
 keypad.c
 keypad.h
 main.txt
-startup_stm32l476xx.s
-stm32l476xx.h
