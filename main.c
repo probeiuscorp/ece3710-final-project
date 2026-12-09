@@ -3,6 +3,13 @@
 
 #define TEMP_ADC ADC1
 
+void switch_to_hsi() {
+	RCC->CR |= RCC_CR_HSION;
+	while (!(RCC->CR & RCC_CR_HSIRDY));
+	RCC->CFGR &= ~0b11;
+	RCC->CFGR |=  0b01;
+}
+
 void tim1_init() {
 
 }
@@ -50,11 +57,14 @@ void adc_init() {
 	ADC123_COMMON->CCR &= ~ADC_CCR_CKMODE;
 	ADC123_COMMON->CCR |= ADC_CCR_CKMODE_0;
 
-	TEMP_ADC->SMPR1 |= 0b100<< 15; // page 599
-	TEMP_ADC->SQR1 |= 0b0010; // Set sequence length to 1
-	TEMP_ADC->SQR1 |= 5 << 6; // Set sequence #1 to be IN_5
-	TEMP_ADC->SQR1 |= 6 << 12; // Set sequence #1 to be IN_5
-	TEMP_ADC->SQR1 |= 7 << 18; // Set sequence #1 to be IN_5
+	int sample_time = 0b100;
+	TEMP_ADC->SMPR1 |= sample_time << 15; // page 599
+	TEMP_ADC->SMPR1 |= sample_time << 18; // page 599
+	TEMP_ADC->SMPR1 |= sample_time << 21; // page 599
+	TEMP_ADC->SQR1 |= 0b0010; // Set sequence length to 3
+	TEMP_ADC->SQR1 |= 5 << 6;
+	TEMP_ADC->SQR1 |= 6 << 12;
+	TEMP_ADC->SQR1 |= 7 << 18;
 
 	ADC_Calibration();
 	
@@ -62,53 +72,44 @@ void adc_init() {
 	TEMP_ADC->IER |= ADC_IER_EOCIE;
 	TEMP_ADC->IER |= ADC_IER_EOSIE;
 	TEMP_ADC->ISR |= ADC_ISR_ADRDY;
+	TEMP_ADC->CFGR |= ADC_CFGR_AUTDLY;
 	TEMP_ADC->CR |= ADC_CR_ADEN;
 	while ((TEMP_ADC->ISR & ADC_ISR_ADRDY) == 0);
+}
+
+void event_detected(int time_gap_1, int time_gap_2) {
+	time_gap_1++;
 }
 
 volatile int i_conversion = 0;
 volatile int conversions[3] = {0, 0, 0};
 void handle_end_of_conversion() {
+	TEMP_ADC->ISR |= ADC_ISR_EOC;
 	conversions[i_conversion] = TEMP_ADC->DR;
 	i_conversion = (i_conversion + 1) % 3;
-	TEMP_ADC->ISR |= ADC_ISR_EOC;
 }
 
-int threshold = 0xE00;
-volatile int has_event_begun = 0;
-volatile int b_time_offset = 0;
-volatile int c_time_offset = 0;
+int threshold = 0xD80;
+/**
+ * Set to '-1' when event has not begun,
+ * Set to '0' when event has begun,
+ * Reset to '-1' once the event expires or when event is complete
+ */
+volatile int ticks_since_event_began = -1;
+volatile int a_time_offset = -1;
+volatile int b_time_offset = -1;
+volatile int c_time_offset = -1;
 
-volatile int greatest_sample = 0xD80;
-volatile int greatest_sample_time = 0;
-volatile int current_time = 0;
-volatile int sub_time = 0;
+void clear_event() {
+	ticks_since_event_began = -1;
+	a_time_offset = -1;
+	b_time_offset = -1;
+	c_time_offset = -1;
+}
 
-volatile int num_peaked = 0;
-volatile int time_gap_1 = 0;
-volatile int time_gap_2 = 0;
-
-// big sample: 0x290
-// baseline: 0x280 += 5
 void handle_end_of_sequence() {
-	/*
-	int sample = TEMP_ADC->DR;
-	int reference = greatest_sample;
-	reference++;
-	reference--;
-	
-	if (sample >= greatest_sample) {
-		greatest_sample = sample;
-		greatest_sample_time = current_time;
-	}
-	
-	sub_time++;
-	if (sub_time >= 10000) {
-		sub_time = 0;
-		current_time++;
-	}
-	*/
-	
+	TEMP_ADC->ISR |= ADC_ISR_EOS;
+
 	int sampleA = conversions[0];
 	int sampleB = conversions[1];
 	int sampleC = conversions[2];
@@ -117,22 +118,37 @@ void handle_end_of_sequence() {
 	int is_peakingB = sampleB >= threshold;
 	int is_peakingC = sampleC >= threshold;
 	
-	// if (is_peakingA || is_peakingB || is_peakingC) {
-	//	int thing = sampleA + sampleB + sampleC;
-	//	thing++;
-	// }
-	
-	if (!has_event_begun) {
+	if (ticks_since_event_began >= 5e3) {
+		clear_event();
+	} else if (ticks_since_event_began == -1) {
 		if (is_peakingA || is_peakingB || is_peakingC) {
-			has_event_begun = 1;
+			ticks_since_event_began = 0;
 		}
 	}
 	
-	TEMP_ADC->ISR |= ADC_ISR_EOS;
+	if (ticks_since_event_began >= 0) {
+		if (is_peakingA && (a_time_offset == -1)) {
+			a_time_offset = ticks_since_event_began;
+		}
+		if (is_peakingB && (b_time_offset == -1)) {
+			b_time_offset = ticks_since_event_began;
+		}
+		if (is_peakingC && (c_time_offset == -1)) {
+			c_time_offset = ticks_since_event_began;
+		}
+		if (a_time_offset >= 0 && b_time_offset >= 0 && c_time_offset >= 0) {
+			int time_gap_1 = b_time_offset - a_time_offset;
+			int time_gap_2 = c_time_offset - a_time_offset;
+			clear_event();
+			event_detected(time_gap_1, time_gap_2);
+		}
+		ticks_since_event_began++;
+	}
 }
 
 void ADC1_2_IRQHandler() {
-	if (TEMP_ADC->ISR & ADC_ISR_EOS) {
+	if ((TEMP_ADC->ISR & ADC_ISR_EOS)) {
+		handle_end_of_conversion();
 		handle_end_of_sequence();
 	} else {
 		handle_end_of_conversion();
@@ -140,14 +156,12 @@ void ADC1_2_IRQHandler() {
 }
 
 void init() {
+	switch_to_hsi();
 	adc_init();
 }
 
 int main(void) {
 	init();
 	TEMP_ADC->CR |= ADC_CR_ADSTART;
-	while (1) {
-		int greatest = greatest_sample;
-		int time = greatest_sample_time;
-	}
+	while (1);
 }
