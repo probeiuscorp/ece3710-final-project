@@ -1,5 +1,6 @@
 #include <math.h>
 #include "stm32l476xx.h"
+#include "motor-control.h"
 
 #define TEMP_ADC ADC1
 
@@ -30,7 +31,7 @@ void adc_init() {
 	RCC->APB1ENR1 |= RCC_APB1ENR1_USART2EN;
 	RCC->AHB2ENR |= RCC_AHB2ENR_GPIOAEN;
 	// Connect GPIOA pins 0,1,2 to ADC
-	GPIOA->ASCR |= 0b111;
+	GPIOA->ASCR |= 0b10011;
 	
 	RCC->CFGR &= ~RCC_CFGR_SW;
 	RCC->CFGR |=  RCC_CFGR_SW_HSI;
@@ -60,11 +61,11 @@ void adc_init() {
 	int sample_time = 0b100;
 	TEMP_ADC->SMPR1 |= sample_time << 15; // page 599
 	TEMP_ADC->SMPR1 |= sample_time << 18; // page 599
-	TEMP_ADC->SMPR1 |= sample_time << 21; // page 599
+	TEMP_ADC->SMPR1 |= sample_time << 27; // page 599
 	TEMP_ADC->SQR1 |= 0b0010; // Set sequence length to 3
 	TEMP_ADC->SQR1 |= 5 << 6;
 	TEMP_ADC->SQR1 |= 6 << 12;
-	TEMP_ADC->SQR1 |= 7 << 18;
+	TEMP_ADC->SQR1 |= 9 << 18;
 
 	ADC_Calibration();
 	
@@ -79,17 +80,21 @@ void adc_init() {
 
 void event_detected(int time_gap_1, int time_gap_2) {
 	time_gap_1++;
+	motor_turn_to(50);
 }
 
+volatile int n_conversions = 0;
+volatile int n_sequences = 0;
 volatile int i_conversion = 0;
 volatile int conversions[3] = {0, 0, 0};
 void handle_end_of_conversion() {
+	n_conversions++;
 	TEMP_ADC->ISR |= ADC_ISR_EOC;
 	conversions[i_conversion] = TEMP_ADC->DR;
 	i_conversion = (i_conversion + 1) % 3;
 }
 
-int threshold = 0xD80;
+int threshold = 0x580;
 /**
  * Set to '-1' when event has not begun,
  * Set to '0' when event has begun,
@@ -108,11 +113,20 @@ void clear_event() {
 }
 
 void handle_end_of_sequence() {
+	n_sequences++;
+	if (i_conversion != 0) {
+		i_conversion %= 6;
+	}
+	
 	TEMP_ADC->ISR |= ADC_ISR_EOS;
 
 	int sampleA = conversions[0];
 	int sampleB = conversions[1];
 	int sampleC = conversions[2];
+	
+	if (sampleA > 0xEFF && sampleB > 0xEFF && sampleC > 0xEFF) {
+		i_conversion %= 6;
+	}
 	
 	int is_peakingA = sampleA >= threshold;
 	int is_peakingB = sampleB >= threshold;
@@ -154,14 +168,21 @@ void ADC1_2_IRQHandler() {
 		handle_end_of_conversion();
 	}
 }
+void SysTick_Handler() {
+	motor_handle_systick();
+}
 
 void init() {
 	switch_to_hsi();
-	adc_init();
+	// adc_init();
+	motor_init();
 }
 
 int main(void) {
 	init();
 	TEMP_ADC->CR |= ADC_CR_ADSTART;
+	
+	motor_turn_to(60);
+	
 	while (1);
 }
