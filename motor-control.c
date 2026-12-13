@@ -1,3 +1,4 @@
+#include <stdlib.h>
 #include <math.h>
 #include "motor-control.h"
 #include "stm32l476xx.h"
@@ -36,21 +37,25 @@ volatile int desired_rotation_step = 0;
 volatile int current_rotation_step = 0;
 volatile int phase = 0;
 
-int stage = 0;
+// int stage = 0;
 void finalize_motor_turn() {
 	step_direction = 0;
-	phase = 0;
+	// phase = 0;
 	disable_systick();
+	GPIO_MOTOR->ODR &= ~0xF;
+
+	/*
 	stage++;
 	if (stage == 1) {
-		motor_turn_to(60);
+		motor_turn_to(330, NULL);
 	} else if (stage == 2) {
-		motor_turn_to(120);
+		motor_turn_to(270, NULL);
 	} else if (stage == 3) {
-		motor_turn_to(30);
+		motor_turn_to(30, NULL);
 	} else if (stage == 4) {
-		motor_turn_to(330);
+		motor_turn_to(180, NULL);
 	}
+	*/
 }
 
 int bound_step(int step) {
@@ -64,7 +69,7 @@ void motor_handle_systick() {
 	GPIO_MOTOR->ODR |= (step_direction == 1 ? ccw_sequence : cw_sequence)[phase];
 
 	phase++;
-	if (phase == 4) {
+	if (phase >= 4) {
 		phase = 0;
 	}
 	
@@ -89,9 +94,7 @@ int step_from_degrees(double bearing_deg) {
 /**
  * Cancel any rotation that may be going on when this is invoked
  */
-void motor_turn_to(double bearing_deg) {
-	enable_systick();
-	
+void motor_turn_to(double bearing_deg, void when_done(void)) {
 	desired_rotation_step = step_from_degrees(bearing_deg);
 	// Would the non-cylical from current state to the desired state
 	int steps_diff = desired_rotation_step - current_rotation_step;
@@ -99,4 +102,5 @@ void motor_turn_to(double bearing_deg) {
 	int is_obvious_path_silly = abs(steps_diff) > total_steps / 2;
 	
 	step_direction = signum(does_path_wind_positive * (is_obvious_path_silly ? -1 : 1));
+	enable_systick();
 }

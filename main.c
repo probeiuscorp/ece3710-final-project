@@ -1,3 +1,4 @@
+#include <stdlib.h>
 #include <math.h>
 #include "stm32l476xx.h"
 #include "motor-control.h"
@@ -80,7 +81,7 @@ void adc_init() {
 
 void event_detected(int time_gap_1, int time_gap_2) {
 	time_gap_1++;
-	motor_turn_to(50);
+	motor_turn_to(50, NULL);
 }
 
 volatile int n_conversions = 0;
@@ -181,8 +182,6 @@ void init() {
 int main(void) {
 	init();
 	TEMP_ADC->CR |= ADC_CR_ADSTART;
-	
-	motor_turn_to(60);
 	
 	while (1);
 }
