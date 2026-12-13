@@ -81,7 +81,7 @@ void adc_init() {
 void event_detected(int time_gap_1, int time_gap_2) {
 	int x = time_gap_1 + time_gap_2;
 	int y = sqrt(3) * (time_gap_2 - time_gap_1);
-	double bearing = atan2(y, x) * 180 / (3.141592658);
+	double bearing = atan2(y, x) * 180 / (3.14159265);
 	time_gap_1++;
 	motor_turn_to(bearing, NULL);
 }
@@ -104,7 +104,7 @@ void handle_end_of_conversion() {
 	}
 }
 
-int threshold = 0xE00;
+int threshold = 0xD30;
 /**
  * Set to '-1' when event has not begun,
  * Set to '0' when event has begun,
@@ -140,7 +140,7 @@ void handle_end_of_sequence() {
 	int is_peakingB = sampleB >= threshold;
 	int is_peakingC = sampleC >= threshold;
 	
-	if (ticks_since_event_began >= 5e3) {
+	if (ticks_since_event_began >= 200) {
 		clear_event();
 	} else if (ticks_since_event_began == -1) {
 		if (is_peakingA || is_peakingB || is_peakingC) {
