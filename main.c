@@ -64,15 +64,14 @@ void adc_init() {
 	TEMP_ADC->SMPR1 |= sample_time << 18; // page 599
 	TEMP_ADC->SMPR1 |= sample_time << 27; // page 599
 	TEMP_ADC->SQR1 |= 0b0010; // Set sequence length to 3
-	TEMP_ADC->SQR1 |= 5 << 6;
-	TEMP_ADC->SQR1 |= 6 << 12;
-	TEMP_ADC->SQR1 |= 9 << 18;
+	TEMP_ADC->SQR1 |= 5 << 6; // -> sampleA
+	TEMP_ADC->SQR1 |= 6 << 12; // -> sampleB
+	TEMP_ADC->SQR1 |= 9 << 18; // -> sampleC
 
 	ADC_Calibration();
 	
 	NVIC_EnableIRQ(18); // IRQ # for ADC, cf page 397
 	TEMP_ADC->IER |= ADC_IER_EOCIE;
-	TEMP_ADC->IER |= ADC_IER_EOSIE;
 	TEMP_ADC->ISR |= ADC_ISR_ADRDY;
 	TEMP_ADC->CFGR |= ADC_CFGR_AUTDLY;
 	TEMP_ADC->CR |= ADC_CR_ADEN;
@@ -80,9 +79,14 @@ void adc_init() {
 }
 
 void event_detected(int time_gap_1, int time_gap_2) {
+	int x = time_gap_1 + time_gap_2;
+	int y = sqrt(3) * (time_gap_2 - time_gap_1);
+	double bearing = atan2(y, x) * 180 / (3.141592658);
 	time_gap_1++;
-	motor_turn_to(50, NULL);
+	motor_turn_to(bearing, NULL);
 }
+
+void handle_end_of_sequence();
 
 volatile int n_conversions = 0;
 volatile int n_sequences = 0;
@@ -92,10 +96,15 @@ void handle_end_of_conversion() {
 	n_conversions++;
 	TEMP_ADC->ISR |= ADC_ISR_EOC;
 	conversions[i_conversion] = TEMP_ADC->DR;
-	i_conversion = (i_conversion + 1) % 3;
+	i_conversion++;
+	
+	if (i_conversion == 3) {
+		i_conversion = 0;
+		handle_end_of_sequence();
+	}
 }
 
-int threshold = 0x580;
+int threshold = 0xE00;
 /**
  * Set to '-1' when event has not begun,
  * Set to '0' when event has begun,
@@ -115,11 +124,9 @@ void clear_event() {
 
 void handle_end_of_sequence() {
 	n_sequences++;
-	if (i_conversion != 0) {
+	if (i_conversion != 2) {
 		i_conversion %= 6;
 	}
-	
-	TEMP_ADC->ISR |= ADC_ISR_EOS;
 
 	int sampleA = conversions[0];
 	int sampleB = conversions[1];
@@ -156,18 +163,14 @@ void handle_end_of_sequence() {
 			int time_gap_2 = c_time_offset - a_time_offset;
 			clear_event();
 			event_detected(time_gap_1, time_gap_2);
+		} else {
+			ticks_since_event_began++;
 		}
-		ticks_since_event_began++;
 	}
 }
 
 void ADC1_2_IRQHandler() {
-	if ((TEMP_ADC->ISR & ADC_ISR_EOS)) {
-		handle_end_of_conversion();
-		handle_end_of_sequence();
-	} else {
-		handle_end_of_conversion();
-	}
+	handle_end_of_conversion();
 }
 void SysTick_Handler() {
 	motor_handle_systick();
@@ -175,7 +178,7 @@ void SysTick_Handler() {
 
 void init() {
 	switch_to_hsi();
-	// adc_init();
+	adc_init();
 	motor_init();
 }
 

@@ -88,7 +88,7 @@ int abs(int val) {
 int step_from_degrees(double bearing_deg) {
 	int step = round(bearing_deg / 360 * total_steps);
 	if (step == total_steps) return 0;
-	return step;
+	return bound_step(step);
 }
 
 /**
