@@ -36,26 +36,18 @@ volatile int step_direction = 0;
 volatile int desired_rotation_step = 0;
 volatile int current_rotation_step = 0;
 volatile int phase = 0;
+volatile int n_countdown = -1;
 
-// int stage = 0;
 void finalize_motor_turn() {
 	step_direction = 0;
 	// phase = 0;
-	disable_systick();
 	GPIO_MOTOR->ODR &= ~0xF;
-
-	/*
-	stage++;
-	if (stage == 1) {
-		motor_turn_to(330, NULL);
-	} else if (stage == 2) {
-		motor_turn_to(270, NULL);
-	} else if (stage == 3) {
-		motor_turn_to(30, NULL);
-	} else if (stage == 4) {
-		motor_turn_to(180, NULL);
+	if (n_countdown == 0) {
+		n_countdown = -1;
+		disable_systick();
+	} else {
+		n_countdown = 800;
 	}
-	*/
 }
 
 int bound_step(int step) {
@@ -65,6 +57,15 @@ int bound_step(int step) {
 }
 
 void motor_handle_systick() {
+	if (n_countdown > 0) {
+		n_countdown--;
+		if (n_countdown == 0) {
+			motor_turn_to(0, NULL);
+			n_countdown = 0;
+		}
+		return;
+	}
+
 	GPIO_MOTOR->ODR &= ~0xF;
 	GPIO_MOTOR->ODR |= (step_direction == 1 ? ccw_sequence : cw_sequence)[phase];
 
@@ -95,6 +96,7 @@ int step_from_degrees(double bearing_deg) {
  * Cancel any rotation that may be going on when this is invoked
  */
 void motor_turn_to(double bearing_deg, void when_done(void)) {
+	n_countdown = -1;
 	desired_rotation_step = step_from_degrees(bearing_deg);
 	// Would the non-cylical from current state to the desired state
 	int steps_diff = desired_rotation_step - current_rotation_step;

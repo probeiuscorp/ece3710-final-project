@@ -16,6 +16,9 @@ void tim1_init() {
 
 }
 
+unsigned int i_datapt = 0;
+int data_points[20000];
+
 void ADC_Calibration(void){
 	ADC1->CR &= ~ADC_CR_ADEN;
 
@@ -74,10 +77,13 @@ void adc_init() {
 	TEMP_ADC->IER |= ADC_IER_EOCIE;
 	TEMP_ADC->ISR |= ADC_ISR_ADRDY;
 	TEMP_ADC->CFGR |= ADC_CFGR_AUTDLY;
+	// ADC123_COMMON->CCR |= 0b1011 << 18;
 	TEMP_ADC->CR |= ADC_CR_ADEN;
 	while ((TEMP_ADC->ISR & ADC_ISR_ADRDY) == 0);
 }
 
+// time_gap_1: tB - tA
+// time_gap_2: tC - tA
 void event_detected(int time_gap_1, int time_gap_2) {
 	int x = time_gap_1 + time_gap_2;
 	int y = sqrt(3) * (time_gap_2 - time_gap_1);
@@ -122,20 +128,17 @@ void clear_event() {
 	c_time_offset = -1;
 }
 
+int sampleA;
+int sampleB;
+int sampleC;
 void handle_end_of_sequence() {
-	n_sequences++;
-	if (i_conversion != 2) {
-		i_conversion %= 6;
-	}
+	sampleA = conversions[0];
+	sampleB = conversions[1];
+	sampleC = conversions[2];
+	// if (i_datapt < sizeof(data_points)) {
+	// 	data_points[i_datapt++] = sampleA;
+	// }
 
-	int sampleA = conversions[0];
-	int sampleB = conversions[1];
-	int sampleC = conversions[2];
-	
-	if (sampleA > 0xEFF && sampleB > 0xEFF && sampleC > 0xEFF) {
-		i_conversion %= 6;
-	}
-	
 	int is_peakingA = sampleA >= threshold;
 	int is_peakingB = sampleB >= threshold;
 	int is_peakingC = sampleC >= threshold;
