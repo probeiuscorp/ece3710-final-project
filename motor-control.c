@@ -40,13 +40,14 @@ volatile int n_countdown = -1;
 
 void finalize_motor_turn() {
 	step_direction = 0;
-	// phase = 0;
+	phase = 0;
 	GPIO_MOTOR->ODR &= ~0xF;
+
 	if (n_countdown == 0) {
 		n_countdown = -1;
 		disable_systick();
 	} else {
-		n_countdown = 800;
+		n_countdown = 6000;
 	}
 }
 
@@ -60,7 +61,7 @@ void motor_handle_systick() {
 	if (n_countdown > 0) {
 		n_countdown--;
 		if (n_countdown == 0) {
-			motor_turn_to(0, NULL);
+			motor_turn_to(0);
 			n_countdown = 0;
 		}
 		return;
@@ -95,7 +96,7 @@ int step_from_degrees(double bearing_deg) {
 /**
  * Cancel any rotation that may be going on when this is invoked
  */
-void motor_turn_to(double bearing_deg, void when_done(void)) {
+void motor_turn_to(double bearing_deg) {
 	n_countdown = -1;
 	desired_rotation_step = step_from_degrees(bearing_deg);
 	// Would the non-cylical from current state to the desired state

@@ -2,6 +2,7 @@
 #include <math.h>
 #include "stm32l476xx.h"
 #include "motor-control.h"
+#include "uart.h"
 
 #define TEMP_ADC ADC1
 
@@ -15,9 +16,6 @@ void switch_to_hsi() {
 void tim1_init() {
 
 }
-
-unsigned int i_datapt = 0;
-int data_points[20000];
 
 void ADC_Calibration(void){
 	ADC1->CR &= ~ADC_CR_ADEN;
@@ -89,17 +87,18 @@ void event_detected(int time_gap_1, int time_gap_2) {
 	int y = sqrt(3) * (time_gap_2 - time_gap_1);
 	double bearing = atan2(y, x) * 180 / (3.14159265);
 	time_gap_1++;
-	motor_turn_to(bearing, NULL);
+	motor_turn_to(bearing);
 }
 
 void handle_end_of_sequence();
 
-volatile int n_conversions = 0;
-volatile int n_sequences = 0;
 volatile int i_conversion = 0;
 volatile int conversions[3] = {0, 0, 0};
 void handle_end_of_conversion() {
-	n_conversions++;
+	if (i_conversion == 0) {
+		uart_send_sequence(conversions[0], conversions[1], conversions[2]);
+	}
+
 	TEMP_ADC->ISR |= ADC_ISR_EOC;
 	conversions[i_conversion] = TEMP_ADC->DR;
 	i_conversion++;
@@ -135,9 +134,6 @@ void handle_end_of_sequence() {
 	sampleA = conversions[0];
 	sampleB = conversions[1];
 	sampleC = conversions[2];
-	// if (i_datapt < sizeof(data_points)) {
-	// 	data_points[i_datapt++] = sampleA;
-	// }
 
 	int is_peakingA = sampleA >= threshold;
 	int is_peakingB = sampleB >= threshold;
@@ -178,9 +174,13 @@ void ADC1_2_IRQHandler() {
 void SysTick_Handler() {
 	motor_handle_systick();
 }
+void USART2_IRQHandler() {
+	uart_handle_interrupt();
+}
 
 void init() {
 	switch_to_hsi();
+	uart_init();
 	adc_init();
 	motor_init();
 }
@@ -188,6 +188,8 @@ void init() {
 int main(void) {
 	init();
 	TEMP_ADC->CR |= ADC_CR_ADSTART;
+	
+	uart_send_string("----\r\n");
 	
 	while (1);
 }
